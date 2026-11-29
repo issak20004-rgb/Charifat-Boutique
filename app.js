@@ -8,7 +8,7 @@ const DEVICE=(()=>{try{let d=localStorage.getItem('cf_dev');if(!d){d=crypto.rand
 const CATS = ['Céréales & Féculents','Huiles & Condiments','Produits laitiers','Conserves','Produits frais','Épicerie sèche'];
 const UNITS = ['sac','carton','kg','litre','bouteille','paquet','unité'];
 const TYPES = {entree:'Entrée livraison',vente:'Vente',perte:'Perte / Péremption',inventaire:'Inventaire'};
-let me=null, products=[], moves=[], cat='Tous', q='', view='stock', flt='', pchan=null, loginTab='owner', deferred=null, timer;
+let me=null, products=[], moves=[], cat='Tous', q='', view='stock', flt='', revs=[], rmonth=new Date().toLocaleDateString('sv-SE').slice(0,7), pchan=null, loginTab='owner', deferred=null, timer;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>new Intl.NumberFormat('fr-FR').format(n);
@@ -72,20 +72,22 @@ function onlineModal(){const l=people();
  <span class="text-xs text-gray-400">depuis ${new Date(p.at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}</span></div>`).join('')}
  <p class="text-xs text-gray-500">Apparaît ici toute personne qui a l'application ouverte.</p><button class="btn w-full" onclick="closeModal()">Fermer</button>`)}
 async function load(){
- const [p,m]=await Promise.all([sb.from('products').select('*').order('name'),
-  sb.from('stock_movements').select('*').order('created_at',{ascending:false}).limit(1000)]);
- products=p.data||[]; moves=m.data||[];
+ const [p,m,r]=await Promise.all([sb.from('products').select('*').order('name'),
+  sb.from('stock_movements').select('*').order('created_at',{ascending:false}).limit(1000),
+  sb.from('daily_revenues').select('*').order('day',{ascending:false}).limit(5000)]);
+ products=p.data||[]; moves=m.data||[]; revs=r.data||[];
 }
 function render(){
- const tabs=[['stock','📦 Stock'],['graph','📊 Graphiques'],['hist','🕘 Historique'],['set','⚙️ Réglages']];
+ const tabs=[['stock','📦 Stock'],['graph','📊 Graphiques'],['hist','🕘 Historique'],['rev','💰 Recettes'],['set','⚙️ Réglages']];
  $('#app').innerHTML=`<header class="sticky top-0 z-10 flex items-center gap-3 p-3 text-white" style="background:var(--o)">${logo}
  <div class="flex-1"><b>CHARIFAT BOUTIQUE</b><div class="text-xs opacity-90">${esc(me.name)}</div></div>
  ${isOwner()?'<button id="online" onclick="onlineModal()" class="text-sm bg-white/25 rounded-full px-3 py-1">🟢 …</button>':''}
  <button onclick="logout()" class="text-sm underline">Quitter</button></header>
- <nav class="flex bg-white shadow-sm">${tabs.map(t=>`<button class="tab ${view==t[0]?'on':''}" onclick="view='${t[0]}';render()">${t[1]}</button>`).join('')}</nav>
- <main class="p-3 pb-24">${view=='stock'?stockView():view=='hist'?histView():view=='graph'?graphView():setView()}</main>`;
+ <nav class="flex bg-white shadow-sm overflow-x-auto">${tabs.map(t=>`<button class="tab ${view==t[0]?'on':''}" onclick="view='${t[0]}';render()">${t[1]}</button>`).join('')}</nav>
+ <main class="p-3 pb-24">${view=='stock'?stockView():view=='hist'?histView():view=='graph'?graphView():view=='rev'?revView():setView()}</main>`;
  if(view=='stock') renderList();
  if(view=='graph') drawCharts();
+ if(view=='rev') drawRevCharts();
  updateOnline();
 }
 function stockView(){
@@ -100,7 +102,7 @@ function stockView(){
  ${isOwner()?`<div class="card"><div class="text-xs text-gray-500">Valeur du stock</div><b class="text-xl" style="color:var(--g)">${fmt(val)}</b></div>`:''}</div>
  <input class="inp mt-3" placeholder="🔍 Rechercher un produit" value="${esc(q)}" oninput="q=this.value;renderList()">
  <div class="flex gap-2 overflow-x-auto py-3">${['Tous',...CATS].map(c=>`<button class="chip ${cat==c?'on':''}" onclick="cat='${c.replace(/'/g,"\\'")}';render()">${c}</button>`).join('')}</div>
- ${isOwner()?`<button class="btn w-full mb-3" onclick="productModal()">+ Nouveau produit</button>`:''}<div id="list" class="space-y-2"></div>`;
+ <button class="btn w-full mb-3" onclick="productModal()">+ Nouveau produit</button><div id="list" class="space-y-2"></div>`;
 }
 function renderList(){
  const l=products.filter(p=>(cat=='Tous'||p.category==cat)&&p.name.toLowerCase().includes(q.toLowerCase())&&(flt=='rupture'?p.quantity<=0:flt=='seuil'?p.quantity>0&&p.quantity<=p.alert_threshold:true));
@@ -146,6 +148,47 @@ function drawCharts(){
  mk('c4',{type:'bar',data:{labels:low.map(p=>p.name),datasets:[{label:'Stock',data:low.map(p=>p.quantity),backgroundColor:low.map(p=>p.quantity<=p.alert_threshold?R:G)},{label:'Seuil',data:low.map(p=>p.alert_threshold),backgroundColor:'#BDBDBD'}]},options:{indexAxis:'y',plugins:{legend:{position:'bottom'}}}});
  mk('c5',{type:'bar',data:{labels:CATS,datasets:[{label:'Valeur',data:CATS.map(c=>products.filter(p=>p.category==c).reduce((s,p)=>s+p.quantity*p.price,0)),backgroundColor:pal}]},options:{plugins:{legend:{display:false}}}});
 }
+const fdate=d=>d.split('-').reverse().join('/');
+function shiftMonth(d){const [y,m]=rmonth.split('-').map(Number);const dt=new Date(y,m-1+d,1);
+ rmonth=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0');render()}
+function revView(){
+ const mr=revs.filter(r=>r.day.slice(0,7)==rmonth);
+ const byDay={};mr.forEach(r=>byDay[r.day]=(byDay[r.day]||0)+ +r.amount);
+ const tot=mr.reduce((s,r)=>s+ +r.amount,0), nd=Object.keys(byDay).length;
+ const best=Object.entries(byDay).sort((a,b)=>b[1]-a[1])[0];
+ const [y,m]=rmonth.split('-');
+ const label=new Date(y,m-1,1).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+ const box=(t,v,c)=>`<div class="card"><div class="text-xs text-gray-500">${t}</div><b class="text-xl ${c||''}">${v}</b></div>`;
+ return `<div class="flex items-center justify-between mb-3"><button class="btn2" onclick="shiftMonth(-1)">‹</button><b class="capitalize">${label}</b><button class="btn2" onclick="shiftMonth(1)">›</button></div>
+ <div class="grid grid-cols-2 gap-2">${box('Total du mois',fmt(tot),'text-green-800')}${box('Moyenne / jour saisi',nd?fmt(Math.round(tot/nd)):'0')}
+ ${box('Jours saisis',nd)}${box('Meilleur jour',best?fmt(best[1])+' <span class="text-xs font-normal">('+fdate(best[0]).slice(0,5)+')</span>':'—')}</div>
+ <button class="btn w-full my-3" onclick="revModal()">+ Ajouter une recette</button>
+ <div class="card"><b>Recettes par jour</b><div class="mt-2"><canvas id="r1" height="200"></canvas></div></div>
+ <div class="card mt-3"><b>12 derniers mois</b><div class="mt-2"><canvas id="r2" height="200"></canvas></div></div>
+ <div class="space-y-2 mt-3">${mr.map(r=>`<div class="card flex items-center gap-2"><div class="flex-1 min-w-0"><b>${fmt(r.amount)}</b>
+ <div class="text-xs text-gray-500">${fdate(r.day)}${r.note?' · '+esc(r.note):''}${r.author?' · '+esc(r.author):''}</div></div>
+ ${isOwner()||r.created_by==me.user_id?`<button class="btn2" onclick="revModal('${r.id}')">✎</button><button class="btn2 text-red-600" onclick="delRev('${r.id}')">🗑</button>`:''}</div>`).join('')||'<p class="text-center text-gray-500 py-4">Aucune recette ce mois-ci</p>'}</div>`;
+}
+function drawRevCharts(){
+ if(typeof Chart==='undefined') return;
+ charts.forEach(x=>x.destroy()); charts=[];
+ const [y,m]=rmonth.split('-').map(Number), n=new Date(y,m,0).getDate(), by={};
+ revs.filter(r=>r.day.slice(0,7)==rmonth).forEach(r=>{const d=+r.day.slice(8);by[d]=(by[d]||0)+ +r.amount});
+ const mk=(id,cfg)=>{const e=$('#'+id);if(e)charts.push(new Chart(e,cfg))};
+ mk('r1',{type:'bar',data:{labels:[...Array(n)].map((_,i)=>i+1),datasets:[{label:'Recette',data:[...Array(n)].map((_,i)=>by[i+1]||0),backgroundColor:'#F57C00'}]},options:{plugins:{legend:{display:false}}}});
+ const ks=[...Array(12)].map((_,i)=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-11+i);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')});
+ mk('r2',{type:'bar',data:{labels:ks.map(k=>k.slice(5)+'/'+k.slice(2,4)),datasets:[{label:'Total',data:ks.map(k=>revs.filter(r=>r.day.slice(0,7)==k).reduce((s,r)=>s+ +r.amount,0)),backgroundColor:'#1B5E20'}]},options:{plugins:{legend:{display:false}}}});
+}
+function revModal(id){const r=revs.find(x=>x.id==id)||{day:new Date().toLocaleDateString('sv-SE'),amount:'',note:''};
+ modal(`<b>${id?'Modifier':'Nouvelle'} recette</b><label class="text-xs">Date</label><input id="rd" type="date" class="inp" value="${r.day}">
+ <input id="ra" type="number" inputmode="decimal" min="0" step="any" class="inp" placeholder="Montant de la recette" value="${r.amount}">
+ <input id="rn" class="inp" placeholder="Note (facultatif)" value="${esc(r.note||'')}">
+ <div class="flex gap-2"><button class="btn2 flex-1" onclick="closeModal()">Annuler</button><button class="btn flex-1" onclick="saveRev('${id||''}')">Enregistrer</button></div>`)}
+async function saveRev(id){const v={day:$('#rd').value,amount:parseFloat($('#ra').value),note:$('#rn').value.trim()||null};
+ if(!v.day||isNaN(v.amount)||v.amount<0) return alert('Date et montant valides requis');
+ const {error}=id?await sb.from('daily_revenues').update(v).eq('id',id):await sb.from('daily_revenues').insert(v);
+ if(error) return alert(error.message); rmonth=v.day.slice(0,7); closeModal(); await load(); render()}
+async function delRev(id){if(!confirm('Supprimer cette recette ?'))return;await sb.from('daily_revenues').delete().eq('id',id);await load();render()}
 function setView(){
  return `<div class="space-y-3"><div class="card"><b>🔔 Notifications</b><p class="text-sm text-gray-500 my-2">Alertes même téléphone verrouillé.</p>
  <button class="btn w-full" onclick="enablePush()">Activer les notifications</button></div>
@@ -164,9 +207,14 @@ async function exportExcel(){
    if(error) throw error; all=all.concat(data); if(data.length<1000) break; from+=1000}
   const P=prods.map(p=>({'Produit':p.name,'Catégorie':p.category,'Unité':p.unit,'Quantité':p.quantity,"Seuil d'alerte":p.alert_threshold,'Prix unitaire':p.price,'Valeur':p.quantity*p.price,'Date de péremption':p.expiry_date||''}));
   const H=all.map(m=>({'Date':new Date(m.created_at).toLocaleString('fr-FR'),'Produit':m.product_name,'Type':TYPES[m.type],'Quantité modifiée':m.qty_change,'Stock avant':m.stock_before,'Stock après':m.stock_after,'Note':m.note||'','Utilisateur':m.user_name,'Rôle':m.user_role=='owner'?'Propriétaire':'Gérant'}));
+  const R=revs.map(r=>({'Date':r.day,'Montant':r.amount,'Note':r.note||''}));
+  const mt={};revs.forEach(r=>{const k=r.day.slice(0,7);mt[k]=(mt[k]||0)+ +r.amount});
+  const M=Object.keys(mt).sort().map(k=>({'Mois':k,'Total des recettes':mt[k]}));
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(P),'Produits');
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(H),'Historique');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(R),'Recettes');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(M),'Recettes par mois');
   XLSX.writeFile(wb,'charifat-boutique-'+new Date().toLocaleDateString('sv-SE')+'.xlsx');
  }catch(e){alert('Erreur export : '+(e.message||e))}
  if(b){b.disabled=false;b.textContent='Exporter en Excel'}
@@ -207,20 +255,23 @@ function productModal(id){const p=products.find(x=>x.id==id)||{name:'',category:
  modal(`<b>${id?'Modifier':'Nouveau'} produit</b><input id="pn" class="inp" placeholder="Nom" value="${esc(p.name)}">
  <select id="pc" class="inp">${o(CATS,p.category)}</select><select id="pu" class="inp">${o(UNITS,p.unit)}</select>
  ${id?'':`<input id="pq" type="number" class="inp" placeholder="Quantité initiale" value="${p.quantity}">`}
- ${isOwner()?`<input id="pt" type="number" class="inp" placeholder="Seuil d'alerte" value="${p.alert_threshold}">`:''}
+ ${isOwner()||!id?`<input id="pt" type="number" class="inp" placeholder="Seuil d'alerte" value="${p.alert_threshold}">`:''}
  <input id="pp" type="number" min="0" step="any" class="inp" placeholder="Prix unitaire" value="${p.price}">
- ${isOwner()?`<label class="text-xs">Date de péremption</label><input id="pe" type="date" class="inp" value="${p.expiry_date||''}">`:''}
+ ${isOwner()||!id?`<label class="text-xs">Date de péremption</label><input id="pe" type="date" class="inp" value="${p.expiry_date||''}">`:''}
  <div class="flex gap-2"><button class="btn2 flex-1" onclick="closeModal()">Annuler</button>
  <button class="btn flex-1" onclick="saveProduct('${id||''}')">Enregistrer</button></div>
  ${id&&isOwner()?`<button class="text-red-600 text-sm w-full" onclick="delProduct('${id}')">Supprimer ce produit</button>`:''}`)}
 async function saveProduct(id){
  const r={name:$('#pn').value.trim(),category:$('#pc').value,unit:$('#pu').value,price:+$('#pp').value||0};
  if(!r.name) return alert('Nom requis');
- if(!isOwner()){const {error}=await sb.rpc('update_product_info',{p_id:id,p_name:r.name,p_category:r.category,p_unit:r.unit,p_price:r.price});
+ if(!isOwner()&&id){const {error}=await sb.rpc('update_product_info',{p_id:id,p_name:r.name,p_category:r.category,p_unit:r.unit,p_price:r.price});
   if(error) return alert(error.message); closeModal(); await load(); return render();}
- r.alert_threshold=+$('#pt').value||0; r.expiry_date=$('#pe').value||null; if(!id) r.quantity=+$('#pq').value||0;
- const {error}=id?await sb.from('products').update(r).eq('id',id):await sb.from('products').insert(r);
- if(error) return alert(error.message); closeModal(); await load(); render()}
+ r.alert_threshold=+$('#pt').value||0; r.expiry_date=$('#pe').value||null;
+ if(id){const {error}=await sb.from('products').update(r).eq('id',id); if(error) return alert(error.message)}
+ else{const q0=+$('#pq').value||0; r.quantity=0;
+  const {data,error}=await sb.from('products').insert(r).select().single(); if(error) return alert(error.message);
+  if(q0>0){const e2=await sb.rpc('apply_movement',{p_product:data.id,p_type:'entree',p_value:q0,p_note:'Stock initial'}); if(e2.error) alert(e2.error.message)}}
+ closeModal(); await load(); render()}
 async function delProduct(id){if(!confirm('Supprimer définitivement ?'))return;await sb.from('products').delete().eq('id',id);closeModal();await load();render()}
 async function delMove(id){if(!confirm('Supprimer cette ligne ?'))return;await sb.from('stock_movements').delete().eq('id',id);await load();render()}
 
