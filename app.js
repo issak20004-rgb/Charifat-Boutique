@@ -99,7 +99,7 @@ function stockView(){
  <div class="card"><div class="text-xs text-gray-500">Références</div><b class="text-2xl">${products.length}</b></div>
  <div class="card cursor-pointer" style="${ring('rupture')}" onclick="flt=flt=='rupture'?'':'rupture';render()"><div class="text-xs text-gray-500">🔴 Ruptures</div><b class="text-2xl text-red-600">${rup}</b></div>
  <div class="card cursor-pointer" style="${ring('seuil')}" onclick="flt=flt=='seuil'?'':'seuil';render()"><div class="text-xs text-gray-500">🟠 Bas de seuil</div><b class="text-2xl text-orange-500">${bas}</b></div>
- ${isOwner()?`<div class="card"><div class="text-xs text-gray-500">Valeur du stock</div><b class="text-xl" style="color:var(--g)">${fmt(val)}</b></div>`:''}</div>
+ <div class="card"><div class="text-xs text-gray-500">Valeur du stock</div><b class="text-xl" style="color:var(--g)">${fmt(val)}</b></div></div>
  <input class="inp mt-3" placeholder="🔍 Rechercher un produit" value="${esc(q)}" oninput="q=this.value;renderList()">
  <div class="flex gap-2 overflow-x-auto py-3">${['Tous',...CATS].map(c=>`<button class="chip ${cat==c?'on':''}" onclick="cat='${c.replace(/'/g,"\\'")}';render()">${c}</button>`).join('')}</div>
  <button class="btn w-full mb-3" onclick="productModal()">+ Nouveau produit</button><div id="list" class="space-y-2"></div>`;
@@ -128,7 +128,7 @@ function graphView(){
  const c=(id,t,h=220)=>`<div class="card"><b>${t}</b><div class="mt-2"><canvas id="${id}" height="${h}"></canvas></div></div>`;
  return `<div class="space-y-3">${c('c1','Références par catégorie')}${c('c2','Activité des 14 derniers jours (nombre de mouvements)')}
  ${c('c3','Top 5 des produits les plus vendus')}${c('c4','Stock le plus bas vs seuil d\'alerte',260)}
- ${isOwner()?c('c5','Valeur du stock par catégorie'):''}</div>`;
+ ${c('c5','Valeur du stock par catégorie')}</div>`;
 }
 function drawCharts(){
  if(typeof Chart==='undefined') return;
