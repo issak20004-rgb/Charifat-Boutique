@@ -193,7 +193,7 @@ function setView(){
  return `<div class="space-y-3"><div class="card"><b>🔔 Notifications</b><p class="text-sm text-gray-500 my-2">Alertes même téléphone verrouillé.</p>
  <button class="btn w-full" onclick="enablePush()">Activer les notifications</button></div>
  <div class="card"><b>📲 Installer l'application</b><button class="btn w-full mt-2" onclick="installApp()">Installer l'application</button></div>
- ${isOwner()?`<div class="card"><b>🔑 Code Propriétaire (connexion gérants)</b><div class="flex gap-2 mt-2"><input id="code" class="inp" placeholder="Chargement…"><button class="btn" onclick="saveCode()">OK</button></div></div><div class="card"><b>💾 Sauvegarde</b><p class="text-sm text-gray-500 my-2">Télécharge un fichier Excel avec tous les produits et tout l'historique.</p><button id="exp" class="btn w-full" onclick="exportExcel()">Exporter en Excel</button></div><div class="card"><b>👥 Gérants</b><div id="mgrs" class="mt-2 text-sm">Chargement…</div></div>`:''}</div>`;
+ ${isOwner()?`<div class="card"><b>🔑 Code Propriétaire (connexion gérants)</b><div class="flex gap-2 mt-2"><input id="code" class="inp" placeholder="Chargement…"><button class="btn" onclick="saveCode()">OK</button></div></div><div class="card"><b>👤 Mon nom</b><div class="flex gap-2 mt-2"><input id="myname" class="inp" value="${esc(me.name)}"><button class="btn" onclick="saveName()">OK</button></div></div><div class="card"><b>💾 Sauvegarde</b><p class="text-sm text-gray-500 my-2">Télécharge un fichier Excel avec tous les produits et tout l'historique.</p><button id="exp" class="btn w-full" onclick="exportExcel()">Exporter en Excel</button></div><div class="card"><b>👥 Gérants</b><div id="mgrs" class="mt-2 text-sm">Chargement…</div></div>`:''}</div>`;
 }
 async function fillCode(){const {data}=await sb.from('shop_settings').select('owner_code').eq('id',1).single();if($('#code'))$('#code').value=data?.owner_code||''}
 const _r=render; render=function(){_r();if(view=='set'&&isOwner()){fillCode();fillMgrs()}};
@@ -236,6 +236,9 @@ async function blockUser(id,b){if(!confirm(b?'Bloquer ce gérant et son appareil
  const {error}=await sb.rpc('set_blocked',{p_user:id,p_block:b});if(error)return alert(error.message);fillMgrs()}
 async function deleteUser(id){if(!confirm('Supprimer ce gérant ? Il sera déconnecté.'))return;
  const {error}=await sb.rpc('delete_manager',{p_user:id});if(error)return alert(error.message);fillMgrs()}
+async function saveName(){const v=$('#myname').value.trim();if(v.length<2)return alert('Minimum 2 caractères');
+ const {error}=await sb.rpc('set_my_name',{p_name:v});if(error)return alert(error.message);
+ me.name=v;pchan?.track({name:me.name,role:me.role,at:new Date().toISOString()});await load();render();alert('Nom mis à jour ✅')}
 async function saveCode(){const v=$('#code').value.trim();if(v.length<4)return alert('Minimum 4 caractères');
  const {error}=await sb.from('shop_settings').update({owner_code:v}).eq('id',1);alert(error?error.message:'Code mis à jour ✅')}
 
