@@ -99,7 +99,7 @@ function stockView(){
  <div class="card"><div class="text-xs text-gray-500">Références</div><b class="text-2xl">${products.length}</b></div>
  <div class="card cursor-pointer" style="${ring('rupture')}" onclick="flt=flt=='rupture'?'':'rupture';render()"><div class="text-xs text-gray-500">🔴 Ruptures</div><b class="text-2xl text-red-600">${rup}</b></div>
  <div class="card cursor-pointer" style="${ring('seuil')}" onclick="flt=flt=='seuil'?'':'seuil';render()"><div class="text-xs text-gray-500">🟠 Bas de seuil</div><b class="text-2xl text-orange-500">${bas}</b></div>
- <div class="card"><div class="text-xs text-gray-500">Valeur du stock</div><b class="text-xl" style="color:var(--g)">${fmt(val)}</b></div></div>
+ <div class="card cursor-pointer" onclick="valueModal()"><div class="text-xs text-gray-500">Valeur du stock · détail ›</div><b class="text-xl" style="color:var(--g)">${fmt(val)}</b></div></div>
  <input class="inp mt-3" placeholder="🔍 Rechercher un produit" value="${esc(q)}" oninput="q=this.value;renderList()">
  <div class="flex gap-2 overflow-x-auto py-3">${['Tous',...CATS].map(c=>`<button class="chip ${cat==c?'on':''}" onclick="cat='${c.replace(/'/g,"\\'")}';render()">${c}</button>`).join('')}</div>
  <button class="btn w-full mb-3" onclick="productModal()">+ Nouveau produit</button><div id="list" class="space-y-2"></div>`;
@@ -111,8 +111,8 @@ function renderList(){
  <div class="flex-1 min-w-0"><b>${esc(p.name)}</b><div class="text-xs text-gray-500">${esc(p.category)}</div>
  <div class="text-sm"><b class="${low?'text-red-600':''}">${fmt(p.quantity)}</b> ${esc(p.unit)} ${p.quantity<=0?'<span class="text-red-600">· RUPTURE</span>':low?'<span class="text-orange-600">· bas de seuil</span>':''}
  ${d!==null&&d<15?`<span class="text-orange-600"> · DLC ${d<0?'dépassée':d+' j'}</span>`:''}</div></div>
- <button class="btn2 text-xl" onclick="quick('${p.id}','vente')">−</button>
- <button class="btn text-xl" onclick="quick('${p.id}','entree')">+</button>
+ <button class="btn2 text-xl" onclick="quickModal('${p.id}','minus')">−</button>
+ <button class="btn text-xl" onclick="quickModal('${p.id}','plus')">+</button>
  <button class="btn2" onclick="adjustModal('${p.id}')">⋯</button>
  <button class="btn2" onclick="productModal('${p.id}')">✎</button></div>`}).join('')||'<p class="text-center text-gray-500 py-8">Aucun produit</p>';
 }
@@ -246,7 +246,22 @@ function modal(h){$('#modal').innerHTML=`<div class="card w-full max-w-md space-
 function closeModal(){$('#modal').classList.add('hidden')}
 async function move(id,type,v,note){const {error}=await sb.rpc('apply_movement',{p_product:id,p_type:type,p_value:v,p_note:note||null});
  if(error) return alert(error.message); await load(); render()}
-function quick(id,type){move(id,type,1,'Ajustement rapide')}
+function quickModal(id,dir){const p=products.find(x=>x.id==id),minus=dir=='minus';
+ const opts=minus?[['vente','🛒 Vente'],['perte','🗑️ Perte / Péremption']]:[['entree','📥 Entrée livraison'],['inventaire','📋 Inventaire']];
+ modal(`<b>${esc(p.name)}</b> <span class="text-sm text-gray-500">(stock : ${fmt(p.quantity)} ${esc(p.unit)})</span>
+ <p class="text-sm">${minus?'Pourquoi retirer ce produit ?':'Pourquoi ajouter ce produit ?'}</p>
+ <input id="qv" type="number" inputmode="decimal" min="0" step="any" class="inp" value="1">
+ <input id="qn" class="inp" placeholder="Note (facultatif)">
+ ${opts.map(o=>`<button class="btn w-full" onclick="quickGo('${id}','${o[0]}')">${o[1]}</button>`).join('')}
+ <button class="btn2 w-full" onclick="closeModal()">Annuler</button>`)}
+async function quickGo(id,type){const v=parseFloat($('#qv').value);if(!(v>0))return alert('Quantité invalide');
+ const p=products.find(x=>x.id==id),note=$('#qn').value.trim();closeModal();
+ await move(id,type,type=='inventaire'?+p.quantity+v:v,note||null)}
+function valueModal(){const l=products.map(p=>({...p,v:p.quantity*p.price})).sort((a,b)=>b.v-a.v),tot=l.reduce((s,p)=>s+p.v,0);
+ modal(`<b>Valeur du stock</b><div class="text-2xl font-bold" style="color:var(--g)">${fmt(tot)}</div>
+ ${l.map(p=>`<div class="flex justify-between items-center border-b py-2 text-sm"><div class="min-w-0"><b>${esc(p.name)}</b>
+ <div class="text-xs text-gray-500">${fmt(p.quantity)} ${esc(p.unit)} × ${p.price?fmt(p.price):'prix non renseigné'}</div></div><b>${fmt(p.v)}</b></div>`).join('')||'<p class="text-gray-500">Aucun produit</p>'}
+ <button class="btn w-full" onclick="closeModal()">Fermer</button>`)}
 function adjustModal(id){const p=products.find(x=>x.id==id);
  modal(`<b>${esc(p.name)}</b> <span class="text-sm text-gray-500">(stock : ${p.quantity} ${p.unit})</span>
  <select id="t" class="inp">${Object.entries(TYPES).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
@@ -257,7 +272,8 @@ function productModal(id){const p=products.find(x=>x.id==id)||{name:'',category:
  const o=(a,s)=>a.map(x=>`<option ${x==s?'selected':''}>${x}</option>`).join('');
  modal(`<b>${id?'Modifier':'Nouveau'} produit</b><input id="pn" class="inp" placeholder="Nom" value="${esc(p.name)}">
  <select id="pc" class="inp">${o(CATS,p.category)}</select><select id="pu" class="inp">${o(UNITS,p.unit)}</select>
- ${id?'':`<input id="pq" type="number" class="inp" placeholder="Quantité initiale" value="${p.quantity}">`}
+ ${id?'':`<input id="pq" type="number" inputmode="decimal" class="inp" placeholder="Quantité initiale" value="${p.quantity}">
+ <select id="pm" class="inp"><option value="entree">📥 Entrée livraison</option><option value="inventaire">📋 Inventaire</option></select>`}
  ${isOwner()||!id?`<input id="pt" type="number" class="inp" placeholder="Seuil d'alerte" value="${p.alert_threshold}">`:''}
  <input id="pp" type="number" min="0" step="any" class="inp" placeholder="Prix unitaire" value="${p.price}">
  ${isOwner()||!id?`<label class="text-xs">Date de péremption</label><input id="pe" type="date" class="inp" value="${p.expiry_date||''}">`:''}
@@ -271,9 +287,9 @@ async function saveProduct(id){
   if(error) return alert(error.message); closeModal(); await load(); return render();}
  r.alert_threshold=+$('#pt').value||0; r.expiry_date=$('#pe').value||null;
  if(id){const {error}=await sb.from('products').update(r).eq('id',id); if(error) return alert(error.message)}
- else{const q0=+$('#pq').value||0; r.quantity=0;
+ else{const q0=+$('#pq').value||0, mt=$('#pm').value; r.quantity=0;
   const {data,error}=await sb.from('products').insert(r).select().single(); if(error) return alert(error.message);
-  if(q0>0){const e2=await sb.rpc('apply_movement',{p_product:data.id,p_type:'entree',p_value:q0,p_note:'Stock initial'}); if(e2.error) alert(e2.error.message)}}
+  if(q0>0){const e2=await sb.rpc('apply_movement',{p_product:data.id,p_type:mt,p_value:q0,p_note:'Stock initial'}); if(e2.error) alert(e2.error.message)}}
  closeModal(); await load(); render()}
 async function delProduct(id){if(!confirm('Supprimer définitivement ?'))return;await sb.from('products').delete().eq('id',id);closeModal();await load();render()}
 async function delMove(id){if(!confirm('Supprimer cette ligne ?'))return;await sb.from('stock_movements').delete().eq('id',id);await load();render()}
